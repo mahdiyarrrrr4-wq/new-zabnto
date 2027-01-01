@@ -1,8 +1,9 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 from fastapi import Depends, Header, HTTPException, status
 
-from app.pb import PocketBase, PocketBaseError, get_pb
+from app.pb import PocketBase, PocketBaseError, get_pb, parse_time
 
 
 @dataclass
@@ -10,7 +11,16 @@ class CurrentUser:
     id: str
     email: str
     name: str
+    phone: str
+    role: str
+    ref_code: str
+    pro_until: datetime | None
+    plan: str
     token: str
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
 
 
 async def current_user(
@@ -22,14 +32,24 @@ async def current_user(
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "login required")
     token = authorization.removeprefix("Bearer ").strip()
     try:
-        # auth-refresh validates the token and returns the user record.
         data = await pb.request("POST", "/api/collections/users/auth-refresh", token=token)
     except PocketBaseError:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "session expired")
-    record = data["record"]
+    rec = data["record"]
     return CurrentUser(
-        id=record["id"],
-        email=record.get("email", ""),
-        name=record.get("name", ""),
+        id=rec["id"],
+        email=rec.get("email", ""),
+        name=rec.get("name", ""),
+        phone=rec.get("phone", ""),
+        role=rec.get("role", "user"),
+        ref_code=rec.get("ref_code", ""),
+        pro_until=parse_time(rec.get("pro_until")),
+        plan=rec.get("plan", ""),
         token=data["token"],
     )
+
+
+async def require_admin(user: CurrentUser = Depends(current_user)) -> CurrentUser:
+    if not user.is_admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "admins only")
+    return user

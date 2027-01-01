@@ -1,16 +1,12 @@
 import { error } from '@sveltejs/kit';
-import { getTopics, type Lang, type Level } from '$lib/api';
+import { getLanguages, getLessons, getUnits, LANG_NAMES, LEVELS, type Lang, type Level } from '$lib/api';
 import type { PageLoad } from './$types';
 
-const LANGS: Lang[] = ['de', 'en', 'tr', 'fr', 'es', 'ru', 'ar'];
-const LEVELS: Level[] = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
-
-export const load: PageLoad = async ({ params, fetch, url }) => {
-	if (!LANGS.includes(params.lang as Lang)) error(404, 'زبان پیدا نشد');
-
+export const load: PageLoad = async ({ params, url }) => {
+	if (!(params.lang in LANG_NAMES)) error(404, 'زبان پیدا نشد');
 	const lang = params.lang as Lang;
 	const wanted = url.searchParams.get('level') as Level | null;
 	const level = wanted && LEVELS.includes(wanted) ? wanted : undefined;
-
-	return { lang, level, topics: await getTopics(lang, level, fetch) };
+	const [units, lessons, languages] = await Promise.all([getUnits(lang), getLessons(lang, level), getLanguages()]);
+	return { lang, level, units, lessons, name: languages.find((l) => l.code === lang)?.name ?? LANG_NAMES[lang] };
 };

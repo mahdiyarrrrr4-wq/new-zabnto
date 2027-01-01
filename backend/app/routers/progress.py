@@ -1,66 +1,77 @@
+"""The signed-in learner's progress, daily activity and streak."""
+
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from app import domain
 from app.deps import CurrentUser, current_user
-from app.pb import PocketBase, PocketBaseError, get_pb
+from app.pb import PocketBase, PocketBaseError, get_pb, lit
 
-router = APIRouter(prefix="/api/progress", tags=["progress"])
+router = APIRouter(prefix="/api", tags=["progress"])
 
 
-class TopicProgress(BaseModel):
-    topic: str = Field(min_length=15, max_length=15, description="PocketBase topic id")
-    done: bool
+class LessonProgress(BaseModel):
+    lesson: str = Field(min_length=15, max_length=15, description="PocketBase lesson id")
+    done: bool = False
     score: int = Field(default=0, ge=0, le=100)
 
 
-@router.get("")
-async def my_progress(
-    user: CurrentUser = Depends(current_user),
-    pb: PocketBase = Depends(get_pb),
-):
-    """The signed-in user's progress across all topics."""
-    items = await pb.list_records(
-        "progress",
-        filter=f'user = "{user.id}"',
-        token=user.token,
-    )
-    return [{"topic": p["topic"], "done": p["done"], "score": p["score"]} for p in items]
+class Activity(BaseModel):
+    points: int = Field(ge=1, le=500)
 
 
-@router.put("")
-async def save_progress(
-    body: TopicProgress,
-    user: CurrentUser = Depends(current_user),
-    pb: PocketBase = Depends(get_pb),
-):
-    """Create or update one topic's progress for the signed-in user.
+@router.get("/progress")
+async def my_progress(user: CurrentUser = Depends(current_user), pb: PocketBase = Depends(get_pb)):
+    items = await pb.list_records("progress", filter=f"user = {lit(user.id)}", admin=True)
+    return [{"lesson": p["lesson"], "done": bool(p["done"]), "score": int(p["score"] or 0)} for p in items]
 
-    Scores only ever go up, so a retry or an old tab cannot lower a result.
-    """
-    existing = await pb.list_records(
-        "progress",
-        filter=f'user = "{user.id}" && topic = "{body.topic}"',
-        admin=True,
-    )
-    payload = {"user": user.id, "topic": body.topic, "done": body.done, "score": body.score}
+
+@router.put("/progress")
+async def save_progress(body: LessonProgress, user: CurrentUser = Depends(current_user), pb: PocketBase = Depends(get_pb)):
+    """Create or update one lesson's progress. Scores and completion only go up,
+    so a retry or an old tab cannot undo a result."""
+    existing = await pb.first("progress", f"user = {lit(user.id)} && lesson = {lit(body.lesson)}", admin=True)
     try:
         if existing:
-            record = existing[0]
-            payload["score"] = max(record["score"], body.score)
-            payload["done"] = bool(record["done"] or body.done)
-            saved = await pb.request(
-                "PATCH",
-                f"/api/collections/progress/records/{record['id']}",
-                admin=True,
-                json=payload,
-            )
+            payload = {
+                "done": bool(existing.get("done") or body.done),
+                "score": max(int(existing.get("score") or 0), body.score),
+            }
+            saved = await pb.update("progress", existing["id"], payload)
         else:
-            saved = await pb.request(
-                "POST",
-                "/api/collections/progress/records",
-                admin=True,
-                json=payload,
+            saved = await pb.create(
+                "progress", {"user": user.id, "lesson": body.lesson, "done": body.done, "score": body.score}
             )
     except PocketBaseError as exc:
-        raise HTTPException(exc.status, "could not save progress")
-    return {"topic": saved["topic"], "done": saved["done"], "score": saved["score"]}
+        raise HTTPException(exc.status if exc.status < 500 else 502, "could not save progress")
+    return {"lesson": saved["lesson"], "done": bool(saved["done"]), "score": int(saved["score"] or 0)}
+
+
+@router.post("/activity")
+async def add_activity(body: Activity, user: CurrentUser = Depends(current_user), pb: PocketBase = Depends(get_pb)):
+    """Adds points to today's activity (Tehran day). Used for the streak and daily goal."""
+    day = domain.tehran_day(datetime.now(timezone.utc))
+    row = await pb.first("activity", f"user = {lit(user.id)} && day = {lit(day)}", admin=True)
+    if row:
+        row = await pb.update("activity", row["id"], {"points": int(row["points"] or 0) + body.points})
+    else:
+        row = await pb.create("activity", {"user": user.id, "day": day, "points": body.points})
+    return {"day": day, "points": int(row["points"])}
+
+
+@router.get("/stats")
+async def stats(user: CurrentUser = Depends(current_user), pb: PocketBase = Depends(get_pb)):
+    now = datetime.now(timezone.utc)
+    today = domain.tehran_day(now)
+    rows = await pb.list_records("activity", filter=f"user = {lit(user.id)}", admin=True)
+    active = {r["day"] for r in rows if int(r["points"] or 0) > 0}
+    done = await pb.count("progress", f"user = {lit(user.id)} && done = true")
+    today_points = next((int(r["points"]) for r in rows if r["day"] == today), 0)
+    return {
+        "streak": domain.streak(active, today),
+        "today_points": today_points,
+        "lessons_done": done,
+        "active_days": len(active),
+    }
