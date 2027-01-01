@@ -37,7 +37,7 @@ class Decision(BaseModel):
 
 @router.get("/overview")
 async def overview(_: CurrentUser = Depends(require_admin), pb: PocketBase = Depends(get_pb)):
-    purchases = await pb.list_records("purchases", sort="-created")
+    purchases = await pb.list_records("purchases", sort="-created", admin=True)
     return {
         "members": await pb.count("users"),
         "purchases": len(purchases),
@@ -49,7 +49,7 @@ async def overview(_: CurrentUser = Depends(require_admin), pb: PocketBase = Dep
 
 @router.get("/purchases")
 async def purchases(limit: int = Query(default=100, ge=1, le=500), _: CurrentUser = Depends(require_admin), pb: PocketBase = Depends(get_pb)):
-    rows = await pb.list_records("purchases", sort="-created")
+    rows = await pb.list_records("purchases", sort="-created", admin=True)
     out = []
     for p in rows[:limit]:
         buyer = await pb.get("users", p["user"], admin=True)
@@ -72,9 +72,9 @@ async def purchases(limit: int = Query(default=100, ge=1, le=500), _: CurrentUse
 async def users(q: str = Query(default="", max_length=120), _: CurrentUser = Depends(require_admin), pb: PocketBase = Depends(get_pb), wallet: Wallet = Depends(get_wallet)):
     if q.strip():
         needle = lit(q.strip())
-        rows = await pb.list_records("users", filter=f"email ~ {needle} || name ~ {needle} || phone ~ {needle} || ref_code = {needle}", sort="-created")
+        rows = await pb.list_records("users", filter=f"email ~ {needle} || name ~ {needle} || phone ~ {needle} || ref_code = {needle}", sort="-created", admin=True)
     else:
-        rows = await pb.list_records("users", sort="-created")
+        rows = await pb.list_records("users", sort="-created", admin=True)
     out = []
     for u in rows[:100]:
         out.append(
@@ -104,7 +104,7 @@ async def adjust_wallet(body: Adjust, _: CurrentUser = Depends(require_admin), w
 
 @router.get("/codes")
 async def codes(_: CurrentUser = Depends(require_admin), pb: PocketBase = Depends(get_pb)):
-    rows = await pb.list_records("charge_codes", sort="-created")
+    rows = await pb.list_records("charge_codes", admin=True)
     return [
         {"code": c["code"], "amount": int(c["amount"]), "note": c.get("note", ""), "used_at": c.get("used_at") or None}
         for c in rows[:200]
@@ -126,7 +126,7 @@ async def make_codes(body: NewCodes, _: CurrentUser = Depends(require_admin), pb
 
 @router.get("/card-requests")
 async def card_requests(_: CurrentUser = Depends(require_admin), pb: PocketBase = Depends(get_pb)):
-    rows = await pb.list_records("card_requests", sort="-created")
+    rows = await pb.list_records("card_requests", sort="-created", admin=True)
     out = []
     for r in rows[:200]:
         buyer = await pb.get("users", r["user"], admin=True)

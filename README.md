@@ -21,11 +21,39 @@ pocketbase/         schema migration and Dockerfile
 scripts/
   export_content.js reads the old repository and writes content.json
   import_content.py loads content.json into PocketBase
+  mock_content.py   writes invented mock content in the same format
+  seed_dev.py       creates the demo accounts
+  dev.sh            runs everything locally with mock data
   smoke_test.py     end-to-end check of the money, referral, race and content flows
 docker-compose.yml
 ```
 
-## Run it locally
+## Quick start with mock data
+
+This runs the whole app on one machine with invented course content and demo accounts.
+You need Python 3.11+, Node 22+, and the PocketBase binary (0.30+) from
+<https://github.com/pocketbase/pocketbase/releases>.
+
+```bash
+PB_BIN=/path/to/pocketbase ./scripts/dev.sh
+```
+
+The script starts PocketBase, the API and the web app, and loads the mock content and
+demo accounts the first time. Then open <http://localhost:5173>.
+
+| Account | Password | Role |
+| --- | --- | --- |
+| `admin@demo.local` | `demo-pass-123` | admin (admin panel at `/admin`), 5,000,000 toman |
+| `learner@demo.local` | `demo-pass-123` | member, 2,000,000 toman |
+| `friend@demo.local` | `demo-pass-123` | member, referral code `FRND42` |
+
+Press Ctrl-C to stop. Data is kept in `.dev/`; delete that folder to start from scratch.
+The mock content is two languages with a few lessons, one story, and one exam. It is
+invented and is not course material. The real course is loaded with the steps below.
+
+Manual steps (what the script does) are in the next section.
+
+## Run it locally (manual steps)
 
 You need Node 22+, Python 3.11+, and PocketBase 0.30+.
 
@@ -74,7 +102,7 @@ You need Node 22+, Python 3.11+, and PocketBase 0.30+.
 cd backend && . .venv/bin/activate && pytest        # unit and route tests (27)
 cd frontend && npm run check && npm run build       # types and production build
 
-# with PocketBase and the API running:
+# with PocketBase and the API running (add --real-content for the full course):
 python3 scripts/smoke_test.py --admin-email admin@example.com --admin-password 'change-me-now'
 ```
 

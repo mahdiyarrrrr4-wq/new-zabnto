@@ -11,3 +11,6 @@ __pycache__/
 pb_data/
 *.pem
 *.key
+
+# local dev data
+.dev/

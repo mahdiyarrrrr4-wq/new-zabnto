@@ -29,6 +29,7 @@ def main() -> int:
     ap.add_argument("--pb", default="http://127.0.0.1:8090")
     ap.add_argument("--admin-email", required=True)
     ap.add_argument("--admin-password", required=True)
+    ap.add_argument("--real-content", action="store_true", help="expect the full course, not the mock data")
     args = ap.parse_args()
 
     api = httpx.Client(base_url=args.api, timeout=30)
@@ -57,12 +58,16 @@ def main() -> int:
 
     # --- content ---
     langs = api.get("/api/languages").json()
-    check("languages list has 7 entries", len(langs) == 7, str(len(langs)))
+    expected_langs = 7 if args.real_content else 2
+    check(f"languages list has {expected_langs} entries", len(langs) == expected_langs, str(len(langs)))
     lesson0 = api.get("/api/languages/de/lessons/0").json()
-    check("lesson 0 has a body with vocabulary", bool(lesson0.get("body") and lesson0["body"].get("w")))
-    lesson22 = api.get("/api/languages/en/lessons/22").json()
-    check("en lesson 22 has grammar practice", "gp" in lesson22.get("practice", {}).get("22", {}))
-    check("lesson 24 does not pull in banks for 124", all(k.startswith("24") for k in api.get("/api/languages/en/lessons/24").json().get("practice", {})))
+    check("de lesson 0 has a body with vocabulary", bool(lesson0.get("body") and lesson0["body"].get("w")))
+    # Practice banks: the real course has them on lesson 22; the mock data on lesson 1.
+    bank_lesson = 22 if args.real_content else 1
+    lesson_bank = api.get(f"/api/languages/en/lessons/{bank_lesson}").json()
+    check(f"en lesson {bank_lesson} has grammar practice", "gp" in lesson_bank.get("practice", {}).get(str(bank_lesson), {}))
+    if args.real_content:
+        check("lesson 24 does not pull in banks for 124", all(k.startswith("24") for k in api.get("/api/languages/en/lessons/24").json().get("practice", {})))
     story_list = api.get("/api/languages/en/stories").json()
     check("stories are listed", len(story_list) > 0)
 
@@ -136,6 +141,12 @@ def main() -> int:
     check("admin approves a card payment", r.status_code == 200 and r.json()["status"] == "approved", r.text)
     r = api.post(f"/api/admin/card-requests/{req['id']}", headers=alice["h"], json={"approve": True})
     check("a decided card request cannot be decided again", r.status_code == 409, r.text)
+
+    # --- every admin read works for an admin (these failed before: superuser-only collections) ---
+    for path in ["/api/admin/overview", "/api/admin/purchases", f"/api/admin/users?q={bob['email']}",
+                 "/api/admin/users", "/api/admin/codes", "/api/admin/card-requests"]:
+        r = api.get(path, headers=alice["h"])
+        check(f"admin can read {path.split('?')[0]}", r.status_code == 200, f"{r.status_code} {r.text[:120]}")
 
     # --- members cannot reach admin ---
     r = api.get("/api/admin/overview", headers=bob["h"])
