@@ -1,0 +1,36 @@
+services:
+  pocketbase:
+    build: ./pocketbase
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - pb_data:/pb/pb_data
+    command: ["serve", "--http=0.0.0.0:8090", "--migrationsDir=/pb/pb_migrations"]
+
+  api:
+    build: ./backend
+    restart: unless-stopped
+    depends_on:
+      - pocketbase
+    environment:
+      POCKETBASE_URL: http://pocketbase:8090
+      POCKETBASE_ADMIN_EMAIL: ${POCKETBASE_ADMIN_EMAIL:?set in .env}
+      POCKETBASE_ADMIN_PASSWORD: ${POCKETBASE_ADMIN_PASSWORD:?set in .env}
+      CORS_ORIGINS: '["http://localhost:3000"]'
+    ports:
+      - "8000:8000"
+
+  web:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      - api
+    environment:
+      PUBLIC_API_URL: http://localhost:8000
+      PUBLIC_POCKETBASE_URL: http://localhost:8090
+    ports:
+      - "3000:3000"
+
+volumes:
+  pb_data:

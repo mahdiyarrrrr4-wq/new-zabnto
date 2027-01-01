@@ -1,0 +1,18 @@
+@import 'tailwindcss';
+
+@theme {
+	--font-sans: 'Vazirmatn', 'Vazir', system-ui, sans-serif;
+	--color-ink: #eef1ff;
+	--color-mut: #aeb6dc;
+	--color-night: #070b2b;
+	--color-blue: #2347d9;
+	--color-violet: #6b4df0;
+	--color-sun: #ffb020;
+}
+
+@layer base {
+	body {
+		@apply min-h-screen text-ink antialiased;
+		background: radial-gradient(120% 90% at 70% 10%, #2a2f9e 0%, #121a5c 38%, #070b2b 75%) fixed;
+	}
+}
